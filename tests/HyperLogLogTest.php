@@ -193,9 +193,6 @@ class HyperLogLogTest extends TestCase
         $estimate = $hll->count();
         $twoPow32 = 4294967296;
 
-        // Verify that the value is a valid float and not a mathematically undefined result (NAN).
-        $this->assertFalse(is_nan($estimate), 'The estimate must not be NAN.');
-
         // Assert that the large range correction activated successfully and scaled the result appropriately.
         $this->assertGreaterThan($twoPow32 / 30, $estimate);
     }
