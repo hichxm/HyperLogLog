@@ -1,174 +1,183 @@
 # HyperLogLog for PHP
 
-![Latest Stable Version](https://img.shields.io/packagist/v/hichxm/hyperloglog?label=version)
-![Supported PHP Versions](https://img.shields.io/packagist/dependency-v/hichxm/hyperloglog/php?logo=php)
+[![Latest Stable Version](https://img.shields.io/packagist/v/hichxm/hyperloglog?label=version)](https://packagist.org/packages/hichxm/hyperloglog)
+[![PHP Version](https://img.shields.io/packagist/dependency-v/hichxm/hyperloglog/php?logo=php)](https://packagist.org/packages/hichxm/hyperloglog)
+[![Tests](https://img.shields.io/github/actions/workflow/status/hichxm/hyperloglog/test-analyze-tag-release.yml?label=tests&logo=github)](https://github.com/hichxm/HyperLogLog/actions)
 
-![Tests](https://img.shields.io/github/actions/workflow/status/hichxm/hyperloglog/test-analyze-tag-release.yml?label=tests&logo=github)
+A lightweight, dependency-free PHP implementation of the **HyperLogLog** probabilistic data structure for estimating the
+number of distinct values in a large stream using a fixed number of registers.
 
-
-A lightweight and dependency-free PHP implementation of the **HyperLogLog** probabilistic data structure for
-**approximate cardinality estimation**.
-
-HyperLogLog allows you to estimate the number of **distinct elements** in very large datasets while using only a small,
-fixed amount of memory.
-
-View on Packagist: [hichxm/hyperloglog](https://packagist.org/packages/hichxm/hyperloglog)
+HyperLogLog trades exactness for low, predictable memory use. Use it when an approximate distinct count is acceptable;
+use an exact set or database `COUNT(DISTINCT ...)` when it is not.
 
 ## Features
 
-* 🚀 Fast approximate distinct counting
-* 📦 Zero dependencies
-* 🔧 Configurable number of registers (`counterBits`)
-* 🔐 Configurable hashing algorithm (`xxh3`, `sha256`, `md5`, etc.)
-* 📊 Theoretical error rate calculation
-* 🧮 Small and large cardinality bias corrections
-* ✅ Strict types and fully documented source code
-
-## When to Use HyperLogLog
-
-HyperLogLog is well suited for:
-
-* Counting unique visitors
-* Counting unique IP addresses
-* Analytics pipelines
-* Large log processing
-* Stream processing
-* Database statistics
-* Big data applications
-
-It is **not** appropriate when an exact distinct count is required.
+- Estimate distinct cardinality with memory determined by the configured register count, not the number of values seen.
+- Tune the accuracy/memory trade-off with `counterBits`.
+- Choose any hash algorithm supported by PHP's `hash()` function.
+- Merge compatible sketches to estimate the cardinality of a union.
+- Get the theoretical relative standard error for a chosen register count.
+- No runtime Composer dependencies.
 
 ## Requirements
 
-- **PHP 7.0, 7.1, 7.2, 7.3, 7.4, 8.0, 8.1, 8.2, 8.3, 8.4 and 8.5**
-- No external dependencies
+- PHP 7.0 or later in the supported PHP 7.x/8.x series. The project CI currently tests PHP 7.0 through 8.5.
+- A hash algorithm available in the current PHP build.
 
-> **Note:** The `xxh3` and `xxh128` hash algorithms are available only when supported by your PHP version and build. If
-> unavailable, you can use any other algorithm returned by `hash_algos()`, such as `sha256`, `sha512`, or `md5`.
+The default hash algorithm is `xxh3`, which may not be available in every PHP version or build. Use an algorithm returned by
+`hash_algos()`; `sha256` is a portable alternative.
 
 ## Installation
 
-Install via Composer:
+Install the library with Composer:
 
 ```bash
 composer require hichxm/hyperloglog
 ```
 
-## Basic Usage
+## Quick start
 
 ```php
 <?php
 
 use Hichxm\HyperLogLog\HyperLogLog;
 
-$hll = new HyperLogLog();
+require __DIR__ . '/vendor/autoload.php';
 
-$hll->add('apple');
-$hll->add('banana');
-$hll->add('orange');
-$hll->add('apple'); // duplicate
+// sha256 is available on a wide range of PHP builds.
+$hll = new HyperLogLog(10, 'sha256');
 
-echo $hll->count();
+$hll->add('user-101');
+$hll->add('user-205');
+$hll->add('user-101'); // Adding a duplicate does not add another distinct value.
+
+printf("Estimated distinct users: %d\n", $hll->count());
 ```
 
-The returned value is an **approximation** of the number of unique elements.
+`count()` returns an **integer estimate**, not an exact count. The example's result should be close to `2`.
 
-## Constructor
+## Accuracy and memory
+
+With `m` registers, the theoretical relative standard error is approximately:
+
+```text
+1.04 / sqrt(m), where m = 2^counterBits
+```
+
+Increasing `counterBits` allocates more registers and generally improves accuracy. These figures describe the theoretical
+standard error; they are not a per-dataset guarantee.
+
+| `counterBits` | Registers (`m`) | Theoretical relative standard error |
+| ---: | ---: | ---: |
+| 4 | 16 | 26% |
+| 5 (default) | 32 | 18.4% |
+| 10 | 1,024 | 3.25% |
+| 12 | 4,096 | 1.625% |
+
+For example, configure 1,024 registers and choose a hash algorithm explicitly:
 
 ```php
-new HyperLogLog(
-    int $counterBits = 5,
-    string $hashAlgorithm = 'xxh3'
-);
+$hll = new HyperLogLog(10, 'sha256');
+
+$registerCount = $hll->getM(); // 1024
+$errorRate = $hll->theoreticalErrorRate($registerCount); // approximately 0.0325 (3.25%)
 ```
 
-### Parameters
+The library also exposes `theoreticalErrorRate(int $m)` directly. Pass the sketch's register count (`$hll->getM()`), not
+`counterBits`.
 
-| Parameter       | Description                                                                          |
-|-----------------|--------------------------------------------------------------------------------------|
-| `counterBits`   | Number of bits used to select registers. The number of registers is `2^counterBits`. |
-| `hashAlgorithm` | Any hashing algorithm supported by PHP's `hash()` function.                          |
+## Hash algorithms
 
-> Increasing `counterBits` improves accuracy while increasing memory usage.
-
-Example:
-
-```php
-$hll = new HyperLogLog(
-    counterBits: 10,
-    hashAlgorithm: 'sha256'
-);
-```
-
-## Accuracy
-
-The theoretical standard error is:
-
-```
-1.04 / √m
-```
-
-where:
-
-```
-m = 2^counterBits
-```
-
-Example:
-
-```php
-$error = $hll->theoreticalErrorRate($hll->getM());
-```
-
-## Supported Hash Algorithms
-
-Any algorithm supported by PHP can be used.
-
-Examples include:
-
-* `xxh3` *(recommended when available)*
-* `xxh128`
-* `sha256`
-* `sha512`
-* `md5`
-* `sha1`
-
-You can list available algorithms using:
+The constructor accepts an algorithm supported by the running PHP installation. Discover available choices with:
 
 ```php
 print_r(hash_algos());
 ```
 
-## Public API
+Common choices include `xxh3`, `xxh128`, `sha256`, `sha512`, `sha1`, and `md5`, subject to PHP build support. The default is
+`xxh3`. Short hash outputs are padded internally before the implementation reads the hash bits.
 
-### Add an element
+Use the same algorithm and register configuration for sketches that you intend to merge.
 
-```php
-$hll->add('user-123');
-```
+## Merging sketches
 
-### Estimate the number of distinct values
-
-```php
-$count = $hll->count();
-```
-
-### Calculate the theoretical error
+`merge()` updates the receiving sketch register-by-register using the maximum value from each sketch. This produces a
+sketch of the union of the represented sets; it does not add their estimated counts together.
 
 ```php
-$error = $hll->theoreticalErrorRate($hll->getM());
+$north = new HyperLogLog(12, 'sha256');
+$south = new HyperLogLog(12, 'sha256');
+
+foreach ($northUserIds as $userId) {
+    $north->add((string) $userId);
+}
+
+foreach ($southUserIds as $userId) {
+    $south->add((string) $userId);
+}
+
+$north->merge($south);
+$estimatedUniqueAcrossBothRegions = $north->count();
 ```
 
-### Measure estimation error
+Both sketches must use the same number of registers and the same hash algorithm. A mismatch throws
+`InvalidArgumentException`. `merge()` mutates the receiving object and returns it, so calls can be chained.
+
+## Constructor
 
 ```php
-$error = $hll->measureError($estimated, $actual);
+new HyperLogLog(int $counterBits = 5, string $hashAlgorithm = 'xxh3');
 ```
 
-## References
+- `counterBits`: number of bits used to select registers; the sketch contains `2^counterBits` registers. More bits use more
+  memory and reduce the theoretical error.
+- `hashAlgorithm`: an algorithm supported by PHP's `hash()` function. Select an available algorithm explicitly if the
+  default `xxh3` is unavailable in your environment.
 
-* https://en.wikipedia.org/wiki/HyperLogLog
+An unavailable algorithm causes `InvalidArgumentException` during construction.
+
+## API reference
+
+| Method | Description |
+| --- | --- |
+| `add(string $value)` | Add one string value to the sketch. |
+| `count(): int` | Return the estimated distinct cardinality as an integer. |
+| `merge(HyperLogLog $other): self` | Merge a compatible sketch into this one; mutates and returns this sketch. |
+| `getCounterBits(): int` | Return the configured `counterBits`. |
+| `getHashAlgorithm(): string` | Return the selected hash algorithm. |
+| `getM(): int` | Return the number of registers (`2^counterBits`). |
+| `getCounters(): array` | Return the register values. Intended mainly for inspection and advanced use. |
+| `setCounters(array $counters): self` | Replace register values. Advanced/low-level method; the caller must provide a valid register array of the correct size. |
+| `theoreticalErrorRate(int $m): float` | Return the theoretical relative standard error for `m` registers (`1.04 / sqrt(m)`). |
+| `measureError(int $estimate, int $real): int` | Return the signed difference `estimate - real`; this is neither an absolute nor percentage error. |
+
+The implementation also exposes lower-level estimator helpers: `alpha(int $m)`, `estimate(int $m, float $Z)`,
+`estimateUsingLinearCounting(int $V, int $m)`, `estimateUsingSmallCardinalitiesApproach(int $V, int $m)`, and
+`estimateUsingLargeCardinalitiesApproach(float $E)`. These are primarily useful for advanced integrations and testing.
+
+`theoreticalErrorRate()` and `alpha()` require `m > 0`; `estimate()` requires a positive harmonic sum `Z`. They throw
+`InvalidArgumentException` when those inputs are invalid. `setCounters()` does not validate the supplied register array,
+so malformed state can cause incorrect results or runtime errors.
+
+## Development and tests
+
+Install development dependencies and run the test suite:
+
+```bash
+composer install
+composer test
+```
+
+Run the full local checks (code style, static analysis, and tests):
+
+```bash
+composer check-all
+```
 
 ## License
 
 MIT
+
+## References
+
+- [HyperLogLog](https://en.wikipedia.org/wiki/HyperLogLog)

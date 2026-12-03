@@ -51,7 +51,12 @@ class HyperLogLog
 
         $this->m = 1 << $this->counterBits;
 
-        $this->counters = array_fill(0, $this->m, 0);
+        $counters = array_fill(0, $this->m, 0);
+        if (false === $counters) {
+            throw new \InvalidArgumentException('Invalid number of counters');
+        }
+
+        $this->counters = $counters;
 
         $testHash = hash($this->hashAlgorithm, 'test', true);
         $this->needsPadding = strlen($testHash) < 8;
